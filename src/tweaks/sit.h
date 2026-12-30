@@ -32,6 +32,8 @@ void Sit_NoteReplayTick(void* replayManager);   // the AReplayManager whose Tick
 void Sit_WatchdogTick();
 bool Sit_PoseHeld();                         // the sit pose is on the skeleton right now (seated, or blending either way)
 bool Sit_EditorOpen();                       // the replay editor or the object dropper's prop editor is up
+bool Sit_IsSeated();                         // SessionRPG: seated, or sitting down
+int  Sit_BodySample(void* skater, float out[9][3]);   // SessionRPG: nine points of his body, world cm; a bit mask of those read
 
 // The board, out of the hand for a reason other than a seat (emote.cpp). ONE owner for "the board is out":
 // this module. A throw detaches it where it is and hands it to physics with a velocity; it comes back by

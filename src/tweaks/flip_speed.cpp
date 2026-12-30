@@ -46,6 +46,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "tweaks_common.h"
 #include "flip_speed.h"
+#include "rpg.h"             // Rpg_FlipFactor
 #include "scoop_speed.h"
 #include "pad_sampler.h"
 #include "catch_sound.h"
@@ -236,7 +237,7 @@ static void DumpTrickDefOnce(void* def) {
            nIn, ins, twkF(def, 0x290), twkF(def, 0x294), (int)twkB(def, 0x254));
 }
 
-static float hkFlipMult(void* self, void* def, unsigned char inputType, void* inputs) {
+static float hkFlipMultInner(void* self, void* def, unsigned char inputType, void* inputs) {
     float stock = 1.0f;
     __try { stock = ((FlipMultFn)g_orig)(self, def, inputType, inputs); }
     __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -438,6 +439,15 @@ static float hkFlipMult(void* self, void* def, unsigned char inputType, void* in
         TwkLog("[flip] caught fatal mapping flip speed -> paused (your setting is untouched)");
         return stock;
     }
+}
+
+// SessionRPG: a tired or hurt skater flips the board slower, whatever this module (or the game) decided. A trick with no flip-speed input keeps
+// its flat 1.0, and remote players keep theirs.
+static float hkFlipMult(void* self, void* def, unsigned char inputType, void* inputs) {
+    const float r = hkFlipMultInner(self, def, inputType, inputs);
+    if (inputType == 0) return r;
+    void* skater = twkP(self, FTH_SKATER);
+    return skater && !Twk_IsProxy(skater) ? r * Rpg_FlipFactor() : r;
 }
 
 void FlipSpeed_Install() {

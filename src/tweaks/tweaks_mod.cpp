@@ -71,6 +71,7 @@
 #include "proxy_body_feel.h"
 #include "upscale.h"
 #include "max_detail.h"
+#include "rpg.h"
 #include "upscale_fsr.h"
 #include "MinHook.h"
 #include "ue4ss_abi.h"
@@ -191,6 +192,7 @@ static void readConfig(const char* dir) {
     Radio_ReadConfig(buf);
     Upscale_ReadConfig(buf);
     MaxDetail_ReadConfig(buf);
+    Rpg_Load(dir, buf);              // SessionRPG has its own file; an older build kept its settings in this one
     // No ini yet: write one holding the defaults just loaded. Without the multiplayer mod there is
     // no menu to change a setting through, so the file IS the interface -- and a file that lists
     // every key at its current value is the only way to discover what can be configured. Writing it
@@ -1234,6 +1236,7 @@ static bool tryRegisterMenu() {
             if (reg && reg("Session Tweaks", &drawSection, nullptr)) {
                 g_menuRegistered = true;
                 TwkLog("[tweaks] registered in the F1 menu (host found: SessionOpenMP)");
+                if (!reg("Session RPG", &Rpg_DrawMenu, nullptr)) TwkLog("[rpg] the F1 menu has no room for the Session RPG tab");
             }
         }
         // The pause-menu seam is probed SEPARATELY: an older host DLL exports the F1 one and not
@@ -1277,6 +1280,7 @@ static bool tryRegisterMenu() {
 }
 void Tweaks_PumpFrame() {
     RunOut_PumpFrame();              // the armed post-conversion fall watch + facing
+    Rpg_PumpFrame();                 // SessionRPG: fatigue, skills, items, money, challenges, the HUD
     PadSampler_PumpFrame();          // the controller sampler's status line (time-throttled)
     CatchTweaks_PumpFrame();         // per-trick board-rotation watch
     CatchLevel_PumpFrame();          // catch-triggered board leveling
@@ -1325,11 +1329,15 @@ public:
         if (char* slash = strrchr(dir, '\\')) *(slash + 1) = 0;
         char path[MAX_PATH];
         snprintf(path, sizeof(path), "%sSessionTweaks.log", dir);
+        char before[MAX_PATH];           // the log of the run before this one: it is the one that holds a crash
+        snprintf(before, sizeof(before), "%sSessionTweaks.previous.log", dir);
+        MoveFileExA(path, before, MOVEFILE_REPLACE_EXISTING);
         g_log = fopen(path, "w");
         TwkLog("=== SessionTweaks " TWEAKS_VERSION " loading (UE4SS C++ mod) ===");
         readConfig(dir);
     }
     ~SessionTweaks() override {
+        Rpg_Unload();
         PadSampler_Stop();
         TwkLog("=== SessionTweaks unloaded ===");
         if (g_log) { fclose(g_log); g_log = nullptr; }
@@ -1363,6 +1371,7 @@ public:
         Upscale_Install();
         Sit_Install();
         Radial_Install();
+        Rpg_Install();                   // before run_out hooks Bail: the signature dies with the hook
         RunOut_Install();
         PopProbe_Install();
         PadSampler_Start();              // after PopProbe_Install: it reads the pad through those hooks' trampolines

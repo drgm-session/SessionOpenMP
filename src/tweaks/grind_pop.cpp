@@ -54,6 +54,7 @@
 #include "catch_tweaks.h"    // CatchTweaks_Skater() -- remote players keep vanilla
 #include "tweaks_mod.h"
 #include "pop_probe.h"      // PopProbe_OnJump -- fed from this module's drain
+#include "rpg.h"            // Rpg_PopFactor
 #include <cmath>
 #include <cctype>
 #include "MinHook.h"
@@ -371,6 +372,15 @@ static char hkJumpForTrick(void* mc, double a2, double a3, double a4) {
             if (InterlockedIncrement(&g_faults) == 1) g_ok = 0;   // ours alone
         }
     }
+
+    // SessionRPG: the pop height is live on the skater when this runs (see the header note), so how tired, hurt or excited he is goes on here, once
+    // per pop: the game assembles the height afresh for the next one.
+    __try {
+        const float f = Rpg_PopFactor();
+        void* sk = mc && fabsf(f - 1.0f) > 0.005f && grindPopIsOurs(mc) ? twkP(mc, MC_SKATER) : nullptr;
+        const float h = sk ? twkF(sk, SK_TRICK_POP_HEIGHT) : 0.0f;
+        if (h > 0.0f && h < 5000.0f) *(float*)((uint8_t*)sk + SK_TRICK_POP_HEIGHT) = h * f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
 
     char ret = 0;
     __try { ret = ((JumpForTrickFn)g_orig)(mc, a2, a3, a4); }

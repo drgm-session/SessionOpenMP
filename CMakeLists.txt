@@ -363,6 +363,22 @@ if(EXISTS "${UE4SS_LIB}")
     src/tweaks/flip_speed.cpp
             src/tweaks/catch_tweaks.cpp
             src/tweaks/run_out.cpp
+            src/tweaks/rpg.cpp
+            src/tweaks/adv_settings.cpp
+            src/tweaks/book.cpp
+            src/tweaks/career.cpp
+            src/tweaks/challenges.cpp
+            src/tweaks/crew.cpp
+            src/tweaks/game.cpp
+            src/tweaks/goals.cpp
+            src/tweaks/hud.cpp
+            src/tweaks/injury.cpp
+            src/tweaks/items.cpp
+            src/tweaks/lines.cpp
+            src/tweaks/skills.cpp
+            src/tweaks/sponsors.cpp
+            src/tweaks/street.cpp
+            src/tweaks/vitals.cpp
             src/tweaks/catch_level.cpp
             src/tweaks/catch_sound.cpp
             src/tweaks/cloth_merge.cpp

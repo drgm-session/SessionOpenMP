@@ -59,6 +59,7 @@
 #include "board_stance.h"   // Stance_OnFlip: the nollie/fakie toe joints ride the same seam
 #include "foot_return.h"    // FootReturn_OnFlip: the foot that did not catch comes back at its own pace, on the same seam
 #include "catch_sound.h"    // CatchSound_FindSound / _SpawnAttached: the head knock of a board that hits you
+#include "rpg.h"            // Rpg_NoteReplayOpen, Rpg_NoteStalled
 #include <psapi.h>          // the SessionOpenMP bridge is found by export name
 #include "MinHook.h"
 
@@ -1863,6 +1864,7 @@ void Sit_WatchdogTick() {
     const LONGLONG last = g_pumpMs;
     if (!last || now - last < 200) return;      // the pump is alive; it owns the prompt
     SitUI_HideNow();
+    Rpg_NoteStalled();
 }
 void Sit_NoteReplayTick(void* replayManager) {
     Sit_WatchdogTick();                          // this tick survives the replay editor; the pump does not
@@ -1874,6 +1876,7 @@ void Sit_NoteReplayTick(void* replayManager) {
     LARGE_INTEGER t; QueryPerformanceCounter(&t);
     g_replayQpc = t.QuadPart;
     const LONG was = InterlockedExchange(&g_replayMode, mode);
+    if (was != 2 && mode == 2) Rpg_NoteReplayOpen();
     if (was != mode) TwkLog("[sit] replay mode %ld -> %ld%s", was, mode,
                             mode == 2 ? " (playback: sitting stands down)"
                                       : mode > 0 ? "  <-- NOTE THIS VALUE if a replay screen is open" : "");
@@ -2421,6 +2424,30 @@ static bool BoneWorld(const uint8_t* data, int b, Q4 mq, V3 mp, V3 ms, V3* out) 
     const float* t = (const float*)(data + b * 48);
     *out = add(mp, qrot(mq, mulv(v3(t[4], t[5], t[6]), ms)));
     return true;
+}
+// ---- for SessionRPG
+bool Sit_IsSeated() { return g_sitting != 0; }                // seated or sitting down; not standing up
+// Where the local skater's body is, in world cm: which part of it hits the ground in a fall. It works in a ragdoll too (the component-space pose
+// follows the physics bodies). 0 head, 1 upper back, 2 pelvis, 3/4 feet, 5/6 knees, 7/8 hands. Returns a bit mask of the points that could be read.
+int Sit_BodySample(void* sk, float out[9][3]) {
+    int mask = 0;
+    if (!sk) return 0;
+    __try {
+        void* mesh = twkP(sk, CH_MESH);
+        if (!mesh || !ResolveRig(mesh)) return 0;
+        Q4 mq; V3 mp, ms; ReadC2W(mesh, &mq, &mp, &ms);
+        const int ridx = *(const int*)((const uint8_t*)mesh + SKM_READ);
+        const uint8_t* arr = (const uint8_t*)mesh + SKM_CST + (ridx == 1 ? 0x10 : 0);
+        const uint8_t* data = *(const uint8_t* const*)arr;
+        if (!data || *(const int*)(arr + 8) != g_nBones) return 0;
+        const int ids[9] = { g_head >= 0 ? g_head : g_neck, g_nSpine ? g_spine[g_nSpine - 1] : g_pelvis, g_pelvis,
+                             g_foot[0], g_foot[1], g_calf[0], g_calf[1], g_hand[0], g_hand[1] };
+        for (int i = 0; i < 9; i++) {
+            V3 p;
+            if (BoneWorld(data, ids[i], mq, mp, ms, &p)) { out[i][0] = p.x; out[i][1] = p.y; out[i][2] = p.z; mask |= 1 << i; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; return 0; }
+    return mask;
 }
 // `trip`: YOU ran into a board lying about (sprinting), rather than it flying into you -- the body's own thud,
 // and the push is your own run carried on over it.
@@ -3072,7 +3099,11 @@ void Sit_PumpFrame() {
         const int nem = (g_on && g_ok && !InReplay() && !InPropEditor()) ? Emote_Prompts(em, 2) : 0;
         if (Radial_Open()) { /* the wheel owns the bar while it is up */ }
         else if (nem > 0) SitUI_PumpFrame(sk, true, em, nem);
-        else SitUI_PumpFrame(sk, showBar, entries, ne);
+        else {
+            SitPromptEntry rpg[2];                                               // SessionRPG: somebody to talk to
+            const int nr = !showBar && !InReplay() && !InPropEditor() ? Rpg_Prompt(rpg, 2) : 0;
+            if (nr > 0) SitUI_PumpFrame(sk, true, rpg, nr); else SitUI_PumpFrame(sk, showBar, entries, ne);
+        }
         {   // Did the pump reach here at all? If the bar is stuck on screen and this line STOPS while an
             // editor is open, nothing is hiding it because nothing is running: Tweaks_PumpFrame rides
             // InputHandler::Tick, which an editor can stop.

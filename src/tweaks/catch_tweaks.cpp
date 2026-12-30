@@ -51,6 +51,7 @@
 #include "run_out.h"         // RunOut_BailCalls -- did the game's own catch verdict Bail inside SetCatchOrient
 #include "sit.h"             // Sit_OnInputKey -- the sit key rides this hook
 #include "radial.h"          // Radial_OnInputKey -- and so do the radial menu's keys
+#include "rpg.h"             // Rpg_NoteKey -- a keyboard key reached the game
 #include "sit_ui.h"          // SitUI_Track / SitUI_Alive -- is the skater we remember still that skater
 #include "pad_sampler.h"     // the controller's own clock: which stick left the deadzone first
 #include <cmath>
@@ -2659,6 +2660,7 @@ const char* CatchTweaks_TriggerWhy() {
     return "the axis value was out of range";
 }
 static bool hkInputKey(void* self, void* key, int ev, float amt, bool pad) {
+    if (ev == 0 && !pad) Rpg_NoteKey();
     if (self != g_playerInput && self != g_piRefused) {       // a new one (a level change): watched, or -- once -- refused
         g_playerInput = self; SitUI_Track(&g_playerInputRef, self);
         if (!g_playerInputRef.obj) { g_piRefused = self; g_playerInput = nullptr; }

@@ -1,0 +1,101 @@
+SESSION RPG - CHANGELOG
+==============================================================================
+An add-on build of SessionTweaks (part of SessionOpenMP by matsix). GPL v3.
+
+
+VITALS UPDATE
+------------------------------------------------------------------------------
+This version has not been tried in the real game yet. If something looks wrong, send
+SessionTweaks.log. The numbers are in the README.
+
+VITALS
+  * Thirst, energy, adrenaline, fear and morale: how you feel changes how fast you tire, how you
+    pop and push, how often you fall, and how much XP and money you make.
+  * Playing hurt: with an injury and no painkillers you earn more XP, and risk a bit more.
+
+MONEY AND SHOP
+  * You earn money with your XP and with the challenges, and spend it in the shop. Everything is
+    on sale from the start.
+  * The filmer charges every time you open the replay editor. Your balance can go below zero;
+    then the shop is closed until you have paid.
+
+TRICK CHALLENGES
+  * One trick at a time to land, named with the game's own trick names and paid in money: flat
+    tricks in every stance with frontside and backside turns, late flips, grinds, manuals in
+    metres, and two-part ones (a flip into or out of a grind or a manual, a late flip on top of
+    another flip). They get harder with your level.
+
+LINES
+  * Land different tricks in a row without getting off the board: each one earns more XP, from
+    x1.2 for the second to x2 from the fifth on. It shows at the top right.
+  * A line of 3 or more pays from $5 to $40 when it ends. A fall, a run out or stepping off the
+    board loses it.
+
+DAILY GOALS
+  * Three goals for every 2 hours of play, for $20, $35 and $60, and $50 more for doing all three.
+    You can change one a day.
+
+TRICK BOOK
+  * Every trick you land goes into the book: learned, solid at 10 times, mastered at 40. Each step
+    gives XP.
+  * Your signature trick, the one you land most, earns 50% more XP.
+
+ONE WALLET
+  * The RPG's money and the game's money are the same. Open the pause menu once to put them
+    together; then spend it here or in the game's skate shop.
+
+PEOPLE ON THE STREET
+  * Up to three people turn up where you skate. One asks for a trick, for 25% more, or wants to
+    join your crew: R2 on foot to talk. The others watch: 10% more XP and money, and it hurts your
+    morale to fall in front of them.
+
+CREW, EDITS AND RIVALS
+  * Sign skaters, pros, filmers and traffic stoppers. They cost a wage, get hurt and may retire.
+  * Every trick you land is a clip. Publish one edit a day for money and exposure.
+  * Eight rival crews, a weekly ranking with prizes, dares, and offers to your people.
+
+SPONSORS AND SKATE SHOPS
+  * The game's own brands offer contracts: a discount and a salary, for work every week.
+  * The skate shop offers the game's own missions and three challenges a day, with an item as a
+    prize.
+
+ITEMS
+  * T-tool, Wax, Water, Snacks, Bandages, Beer, Painkillers, Better shoes, Better setup,
+    Protections, Weed, First Aid and Cocaine. Keys 1 to 9, 0, - and +, or a click in F1.
+  * The T-tool lasts 1 hour (the key to the left of the 1): 30% fewer beginner falls in manuals
+    and grinds.
+  * Protections take the next 5 falls that were going to hurt you.
+  * Wax gives you your own Grind Friction for 30 minutes.
+
+SKILLS
+  * Perks: one every 10 levels. Each skill has two and takes one of them.
+  * Pro Skater, by itself at level 100: no falls in grinds and manuals, free items, half the
+    waiting, less fatigue and damage.
+  * Strength takes 2% of the fatigue away per point, in everything.
+  * Landing also takes away the falls on big drops.
+  * Switch, fakie and nollie are hard for a beginner. Popping in one of them can go wrong, and
+    landing in switch or fakie even more. Mindset tames them.
+
+FATIGUE AND INJURIES
+  * An injury is decided when your body really hits the ground, and the part that hits is the
+    part that gets hurt.
+  * Scratched hands: 20% of the falls that injure nothing make your adrenaline grow 25% faster
+    for a minute.
+  * The more tired you are, the faster you recover. Standing still and sitting help a lot.
+  * After any fall you have 10 seconds in which nothing in the mod can make you fall.
+
+DIFFICULTY
+  * Casual, Normal and Hardcore, with one click and at any moment.
+
+HUD
+  * Everything lines up on the left and on the right edge of the screen, in the game's own
+    letters. It only shows what matters, or everything if you prefer, or a compact version.
+  * Numpad 0 hides and shows it all. It goes away by itself in the replay editor.
+
+MENU, KEYS AND FILES
+  * One F1 tab, "Session RPG": difficulty, status, and small groups for the rest.
+  * What you type in the multiplayer chat does not use items.
+  * Settings, progress, the trick book, the crew and the slots live in their own file,
+    SessionRPG.ini, with a copy of the last start (SessionRPG.bak). The first time, they are taken
+    from SessionTweaks.ini.
+  * The log of the game before this one is kept as SessionTweaks.previous.log.

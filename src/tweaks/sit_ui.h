@@ -13,6 +13,7 @@
 // so it matches the rest of the HUD. See sit_ui.cpp; driven entirely by sit.cpp.
 #pragma once
 #include <stddef.h>
+#include <stdint.h>
 void SitUI_Install();                          // sig-scan + the class-discovery hook; non-fatal
 void SitUI_ReadConfig(const char* iniText);
 void SitUI_SaveConfig(char* iniText, size_t cap);
@@ -63,3 +64,15 @@ void* SitUI_ResolveWeak(int objectIndex, int serialNumber);   // an engine FWeak
 bool SitUI_CanVerify();                         // false: no object table in this build, nothing can be checked
 // Diagnostic: log the names of the loaded objects of exactly this native class, up to `cap`.
 int   SitUI_LogInstancesOf(const char* nativeClassName, void* seed, int cap, const char* tag);
+
+// ---- SessionRPG
+// A read-only walk over every live, non-default object; return false to stop it.
+typedef bool (*SitUI_ObjCb)(void* obj, void* cls, void* user);
+int  SitUI_ForEachObject(SitUI_ObjCb cb, void* user);
+bool SitUI_NameOf(const void* uobj, char* out, int cap);
+uint64_t SitUI_MakeName(const char* s);           // an FName (made if it is new); 0 = not possible in this build
+// HUD LINES: words pinned by their own edge and measured by the engine. x (Slate units from the viewport's left) is where the line's left edge goes
+// with pin 0, its centre with 0.5, its right edge with 1; y is its top. A pool of its own, apart from the wheel's. GAME THREAD, every frame.
+struct SitHudLine { const char* text; float x, y, pin; };
+void SitUI_PumpHud(void* skater, bool show, const SitHudLine* lines, int count);
+void SitUI_HideHudNow();                        // for an owner whose pump has stopped

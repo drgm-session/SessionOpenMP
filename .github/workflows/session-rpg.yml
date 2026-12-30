@@ -1,0 +1,46 @@
+# Builds SessionTweaks with Session RPG inside. Started by hand (Actions > session-rpg > Run workflow) it also publishes a preliminary release.
+# Only the tweaks_mod target is built, and it does not use Epic's SDK: an empty header satisfies the check in CMakeLists.txt.
+name: session-rpg
+on:
+  push:
+    branches: [session-rpg]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          New-Item eos_none\Include\eos_sdk.h -ItemType File -Force | Out-Null
+          cmake -B build -G "Visual Studio 17 2022" -A x64 "-DEOS_SDK=$($PWD.Path -replace '\\','/')/eos_none"
+      - name: Build
+        run: cmake --build build --config Release --target tweaks_mod -- /clp:Summary /nologo
+      - name: Package
+        run: |
+          findstr /m /c:"want to sponsor you" build\tweaks\Release\main.dll
+          if ($LASTEXITCODE) { throw "the RPG is not in main.dll" }
+          New-Item pack -ItemType Directory | Out-Null
+          Copy-Item build\tweaks\Release\main.dll, docs\session-rpg\README-full.txt, LICENSE, LICENSE-EXCEPTION.txt, THIRD-PARTY-NOTICES.txt pack
+          Compress-Archive pack\* SessionTweaks-RPG.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SessionTweaks-RPG
+          path: SessionTweaks-RPG.zip
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SessionTweaks-RPG
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "rpg-1.0.0" SessionTweaks-RPG.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SessionTweaks + Session RPG 1.0.0" --notes-file .github/release-notes-rpg.md --prerelease

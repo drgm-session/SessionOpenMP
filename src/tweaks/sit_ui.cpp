@@ -1023,3 +1023,162 @@ void SitUI_Install() {
            g_ctrlType && g_findIcon ? "ok" : "MISSING", g_find ? "ok" : "MISSING", g_objArray ? "ok" : "MISSING",
            g_rowPath[0] ? g_rowPath : "(not learned yet)");
 }
+
+// ------------------------------------------------------------------ SessionRPG: a read-only walk over the object table
+int SitUI_ForEachObject(SitUI_ObjCb cb, void* user) {
+    ObjWalk w;
+    if (!cb || !ObjWalkBegin(w)) return 0;
+    int visited = 0;
+    for (int i = 0; i < w.num; i++) {
+        __try {
+            uint8_t* chunk = w.chunks[i / w.perChunk];
+            if (!chunk) continue;
+            const uint8_t* item = chunk + (size_t)(i % w.perChunk) * 24;
+            uint8_t* obj = *(uint8_t* const*)item;
+            if (!obj || (*(const int32_t*)(item + ITEM_FLAGS) & ITEM_DEAD)) continue;
+            void* cls = *(void**)(obj + UOBJ_CLASS);
+            if (!cls || (*(const uint32_t*)(obj + UOBJ_FLAGS) & RF_CDO_OR_ARCHETYPE)) continue;
+            visited++;
+            if (!cb(obj, cls, user)) break;
+        } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; }
+    }
+    return visited;
+}
+uint64_t SitUI_MakeName(const char* s) { return MakeName(s); }
+bool SitUI_NameOf(const void* uobj, char* out, int cap) {
+    if (!uobj || cap < 2) return false;
+    __try { return GrindPop_FNameToString((const uint8_t*)uobj + UOBJ_NAME, out, cap); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; out[0] = 0; return false; }
+}
+
+// ------------------------------------------------------------------ SessionRPG: HUD lines
+// THE WIDGET is the game's trick-readout line, PBP_TrickDisplayTextWidget: one UTextBlock in the menu font and nothing around it. SessionOpenMP
+// draws its player names and its chat with the same one (src/ui/game_hud.cpp, where every offset below was proven in the field).
+// WHY NOT THE FREE LABELS ABOVE. The button widget's words hang out of a canvas panel, so only their right edge is known and the left one has to be
+// worked out from how wide each letter is thought to be: a column of them is never straight. This widget is exactly as big as its words, so
+// SetAlignmentInViewport pins it by the edge the caller asks for and the ENGINE does the measuring.
+// The look is written before AddToViewport, which is when Slate reads it, and once more after it, in case the blueprint has put its own back. A line
+// keeps its edge for life, so the pool holds left, centre and right ones.
+static const char* const kHudClass = "/Game/Character/UI/PBP_TrickDisplayTextWidget.PBP_TrickDisplayTextWidget_C";
+// void UTextBlock::SetText(FText) -- BY VALUE: the callee releases the text it is handed, so each call gets a new one and nothing is left over.
+static const char* SIG_TEXT_SET_TEXT =
+    "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 50 48 8B F1 48 8B EA 48 81 C1 28 01 00 00 E8 ?? ?? ?? ??";
+typedef void (*TextSetTextFn)(void* textBlock, void* ftextConsumed);
+static const char* SIG_TEXT_SYNC =      // void UTextBlock::SynchronizeProperties() -- the look on the widget goes to the Slate one
+    "48 8B C4 55 53 57 41 55 48 8D A8 58 FE FF FF 48 81 EC 88 02 00 00 48 89 70 18 48 8B D9 4C 89 60 D8";
+typedef void (*TextSyncFn)(void* textBlock);
+enum { MAX_HUD = 48, HUD_Z = 100 /* over the world, under the menus: where SessionOpenMP keeps the names */, HUD_SIZE = 18,
+       TDT_TEXT = 0x260 /* UTrickDisplayTextWidget::_text */, TDT_DURATION = 0x29c /* its own clock: past it, it asks to be removed */,
+       TXT_JUSTIFY = 0x10b, TXT_AUTOWRAP = 0x10d, TXT_WRAP_AT = 0x110, TXT_COLOR = 0x150, TXT_COLOR_RULE = 0x160, FONT_SPACING = 0x4c };
+struct HudRow { void* w; void* text; char words[160]; float x, y, pin; bool shown; SitObjRef ref; };
+static HudRow        g_hud[MAX_HUD];
+static int           g_nHud = 0;
+static void*         g_hudCls = nullptr;
+static SitObjRef     g_hudClsRef = { nullptr, 0, 0, nullptr };
+static TextSetTextFn g_textSet = nullptr;
+static TextSyncFn    g_textSync = nullptr;
+static bool          g_hudLooked = false, g_hudOk = false;
+static uint64_t      g_hudRetry = 0;
+
+static void DropHud(const char* why) {                       // forgotten, never touched (see SitUI_Alive's note)
+    if (g_nHud) TwkLog("[situi] the %d HUD lines forgotten: %s", g_nHud, why);
+    memset(g_hud, 0, sizeof(g_hud)); g_nHud = 0;
+}
+// Still the widgets that were built, and still on the viewport: something may have cleared it, and then they are only waiting for the collector.
+static bool HudAlive() {
+    for (int i = 0; i < g_nHud; i++) {
+        if (!SitUI_Alive(&g_hud[i].ref)) return false;
+        __try {
+            const uint8_t* ctl = *(const uint8_t* const*)((const uint8_t*)g_hud[i].w + UUW_FULLSCREEN + 8);     // the weak pointer's reference counter
+            if (!ctl || *(const int32_t*)(ctl + 8) <= 0) return false;
+        } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; return false; }
+    }
+    return true;
+}
+static void ShowHud(HudRow& r, bool on) {
+    if (r.shown == on) return;
+    r.shown = on;
+    __try { g_setVis(r.w, on ? VIS_HITTEST_INVISIBLE : VIS_COLLAPSED); } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; }
+}
+static bool HudReady() {
+    if (!g_hudLooked) {
+        g_hudLooked = true;
+        g_textSet = (TextSetTextFn)TwkScanExe(SIG_TEXT_SET_TEXT); g_textSync = (TextSyncFn)TwkScanExe(SIG_TEXT_SYNC);
+        g_hudOk = g_textSet && g_setAlign && g_fromName && g_fnameCtor && g_objArray;          // no object table: no way to know that a line is still there
+        if (!g_hudOk) TwkLog("[situi] HUD lines unavailable: %s%s%s%s", g_textSet ? "" : "SetText ", g_setAlign ? "" : "SetAlignment ",
+                             g_fromName && g_fnameCtor ? "" : "FText ", g_objArray ? "" : "object table");
+    }
+    if (!g_hudOk) return false;
+    if (g_hudCls && !SitUI_Alive(&g_hudClsRef)) g_hudCls = nullptr;
+    if (!g_hudCls) {
+        void* c = SitUI_LoadObject(kHudClass);
+        SitUI_Track(&g_hudClsRef, c);
+        if (g_hudClsRef.obj) g_hudCls = c;
+    }
+    return g_hudCls != nullptr;
+}
+static void DressHud(uint8_t* t, float pin) {                 // faults are the caller's
+    uint8_t* f = t + TB_FONT;
+    *(int32_t*)(f + FONT_SIZE) = HUD_SIZE; *(int32_t*)(f + FONT_SPACING) = 45; *(int32_t*)(f + FONT_OUTLINE_SIZE) = 1;
+    float* c = (float*)(f + FONT_OUTLINE_COLOR); c[0] = c[1] = c[2] = 0.0f; c[3] = 0.95f;
+    c = (float*)(t + TB_SHADOW_OFFSET); c[0] = c[1] = 1.5f;
+    c = (float*)(t + TB_SHADOW_COLOR);  c[0] = c[1] = c[2] = 0.0f; c[3] = 0.8f;
+    c = (float*)(t + TXT_COLOR); c[0] = c[1] = c[2] = c[3] = 1.0f; *(t + TXT_COLOR_RULE) = 0;                       // plain white
+    *(t + TXT_JUSTIFY) = (uint8_t)(pin < 0.25f ? 0 : pin > 0.75f ? 2 : 1);
+    *(t + TXT_AUTOWRAP) = 0; *(float*)(t + TXT_WRAP_AT) = 0.0f;
+}
+static bool BuildHud(HudRow& r, float pin, void* skater, void* pc) {
+    memset(&r, 0, sizeof(r));
+    __try {
+        uint8_t* w = (uint8_t*)g_create(skater, g_hudCls, pc);
+        uint8_t* t = w ? *(uint8_t**)(w + TDT_TEXT) : nullptr;
+        if (!t) return false;
+        *(float*)(w + TDT_DURATION) = 1.0e9f;
+        DressHud(t, pin);
+        g_addVp(w, HUD_Z);
+        DressHud(t, pin); if (g_textSync) g_textSync(t);
+        g_setAlign(w, Pack2(pin, 0.0f));
+        g_setPos(w, Pack2(-4000.0f, -4000.0f), false);
+        g_setVis(w, VIS_COLLAPSED);
+        SitUI_Track(&r.ref, w);
+        if (!r.ref.obj) return false;
+        r.w = w; r.text = t; r.pin = pin; r.x = r.y = -4000.0f;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; return false; }
+}
+void SitUI_HideHudNow() {
+    if (!g_nHud) return;
+    if (!HudAlive()) { DropHud("gone by the time they were to be hidden"); return; }
+    for (int i = 0; i < g_nHud; i++) ShowHud(g_hud[i], false);
+}
+void SitUI_PumpHud(void* skater, bool show, const SitHudLine* lines, int count) {
+    if (!g_ok) return;
+    if (g_nHud && !HudAlive()) DropHud("the level that made them is gone");
+    if (!skater || !show || !lines || count <= 0) { SitUI_HideHudNow(); return; }
+    bool used[MAX_HUD] = {}; int made = 0;
+    const uint64_t ms = GetTickCount64();
+    for (int i = 0; i < count; i++) {
+        const SitHudLine& L = lines[i];
+        if (!L.text || !L.text[0]) continue;
+        int k = 0; while (k < g_nHud && (used[k] || g_hud[k].pin != L.pin)) k++;
+        if (k == g_nHud) {                                   // one more is needed: two a frame at most, a HUD that fills up must not be felt
+            if (g_nHud == MAX_HUD || made == 2 || ms < g_hudRetry) continue;
+            void* pc = nullptr;
+            __try { pc = *(void**)((uint8_t*)skater + PAWN_CTRL); } __except (EXCEPTION_EXECUTE_HANDLER) { pc = nullptr; }
+            if (!pc || !HudReady() || !BuildHud(g_hud[k], L.pin, skater, pc)) { g_hudRetry = ms + 3000; continue; }
+            made++;
+            if (++g_nHud == 1) TwkLog("[situi] HUD lines: the first one is up (viewport %.0fx%.0f, scale %.2f)", g_vpW, g_vpH, g_vpScaleV);
+        }
+        HudRow& r = g_hud[k]; used[k] = true;
+        if (strncmp(r.words, L.text, sizeof(r.words) - 1) != 0) {
+            alignas(16) uint8_t ft[24];
+            snprintf(r.words, sizeof(r.words), "%s", L.text);
+            if (MakeText(r.words, ft)) { __try { g_textSet(r.text, ft); } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; } }
+        }
+        const float px = g_vpScaleV > 0.01f ? g_vpScaleV : 1.0f;                 // on whole pixels: a glyph between two of them shimmers
+        const float x = floorf(L.x * px + 0.5f) / px, y = floorf(L.y * px + 0.5f) / px;
+        if (x != r.x || y != r.y) { r.x = x; r.y = y; __try { g_setPos(r.w, Pack2(x, y), false); } __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; } }
+        ShowHud(r, true);
+    }
+    for (int k = 0; k < g_nHud; k++) if (!used[k]) ShowHud(g_hud[k], false);
+}
